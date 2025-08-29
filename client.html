@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<body>
+<h2>Cliente Audio WebSocket</h2>
+<button id="startBtn">Grabar</button>
+<button id="stopBtn" disabled>Detener</button>
+
+<script>
+let audioCtx, processor, input, stream;
+let ws;
+let recording = false;
+
+document.getElementById("startBtn").onclick = async () => {
+    ws = new WebSocket("ws://localhost:8000/ws/audiohook");
+    await new Promise(resolve => ws.onopen = resolve);
+    console.log("WebSocket abierto");
+
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    input = audioCtx.createMediaStreamSource(stream);
+
+    processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    input.connect(processor);
+    processor.connect(audioCtx.destination);
+
+    processor.onaudioprocess = e => {
+        if (!recording) return;
+        const channelData = e.inputBuffer.getChannelData(0);
+        // Convertimos Float32 a PCM16
+        const buffer = new ArrayBuffer(channelData.length * 2);
+        const view = new DataView(buffer);
+        let offset = 0;
+        for (let i = 0; i < channelData.length; i++, offset += 2) {
+            let s = Math.max(-1, Math.min(1, channelData[i]));
+            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }
+        ws.send(buffer);
+    };
+
+    recording = true;
+    document.getElementById("startBtn").disabled = true;
+    document.getElementById("stopBtn").disabled = false;
+};
+
+document.getElementById("stopBtn").onclick = () => {
+    recording = false;
+    processor.disconnect();
+    input.disconnect();
+    stream.getTracks().forEach(track => track.stop());
+    ws.close();
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+    console.log("Grabación detenida");
+};
+</script>
+</body>
+</html>
