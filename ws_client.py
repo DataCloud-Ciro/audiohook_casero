@@ -4,9 +4,18 @@ import websockets
 import json
 import os
 
+API_KEY = os.getenv("MY_API_KEY", "supersecreta")
+API_SECRET = os.getenv("MY_API_SECRET", "supersecretazo")
+
 async def mock_audio_call():
-    uri = "ws://localhost:8766"
-    async with websockets.connect(uri) as websocket:
+    uri = "ws://localhost:8000/ws/audiohook"
+    async with websockets.connect(
+        uri,
+        extra_headers={
+            "X-API-Key": API_KEY,
+            "X-API-Secret": API_SECRET
+        }
+    ) as websocket:
         # Simulamos un evento de inicio de llamada
         event = {
             "type": "conversation-start",
@@ -27,10 +36,12 @@ async def mock_audio_call():
         await websocket.send(json.dumps(end_event))
         print("Evento de fin enviado")
 
-        # Esperamos respuesta del servidor
-        response = await websocket.recv()
-        print("Respuesta del servidor:", response)
+        # Esperamos respuesta del servidor (si tu server responde algo en /ws/audiohook)
+        try:
+            response = await websocket.recv()
+            print("Respuesta del servidor:", response)
+        except websockets.exceptions.ConnectionClosedOK:
+            print("Conexión cerrada por el servidor")
 
 if __name__ == "__main__":
     asyncio.run(mock_audio_call())
-

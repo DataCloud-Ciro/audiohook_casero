@@ -11,7 +11,10 @@ let ws;
 let recording = false;
 
 document.getElementById("startBtn").onclick = async () => {
-    ws = new WebSocket("ws://localhost:8000/ws/audiohook");
+    const API_KEY = "API_BCH";
+    const API_SECRET = "BCH_SECRET";
+
+    ws = new WebSocket(`ws://localhost:8001/ws/audiohook?api_key=${API_KEY}&api_secret=${API_SECRET}`);
     await new Promise(resolve => ws.onopen = resolve);
     console.log("WebSocket abierto");
 
