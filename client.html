@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <body>
-<h2>Cliente Audio WebSocket</h2>
+<h2>Cliente Audio WebSocket (mock Genesys)</h2>
 <button id="startBtn">Grabar</button>
 <button id="stopBtn" disabled>Detener</button>
 
@@ -10,10 +10,35 @@ let audioCtx, processor, input, stream;
 let ws;
 let recording = false;
 
+function floatTo16BitPCM(float32Array) {
+    const buffer = new ArrayBuffer(float32Array.length * 2);
+    const view = new DataView(buffer);
+    let offset = 0;
+    for (let i = 0; i < float32Array.length; i++, offset += 2) {
+        let s = Math.max(-1, Math.min(1, float32Array[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+    return buffer;
+}
+
+function base64Encode(arrayBuffer) {
+    let binary = '';
+    const bytes = new Uint8Array(arrayBuffer);
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const chunk = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, chunk);
+    }
+    return btoa(binary);
+}
+
 document.getElementById("startBtn").onclick = async () => {
     ws = new WebSocket("ws://localhost:8000/ws/audiohook");
     await new Promise(resolve => ws.onopen = resolve);
     console.log("WebSocket abierto");
+
+    // Mandamos un evento de inicio de sesión
+    ws.send(JSON.stringify({ eventName: "session.start", sessionId: "mock-browser-123" }));
 
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -26,15 +51,13 @@ document.getElementById("startBtn").onclick = async () => {
     processor.onaudioprocess = e => {
         if (!recording) return;
         const channelData = e.inputBuffer.getChannelData(0);
-        // Convertimos Float32 a PCM16
-        const buffer = new ArrayBuffer(channelData.length * 2);
-        const view = new DataView(buffer);
-        let offset = 0;
-        for (let i = 0; i < channelData.length; i++, offset += 2) {
-            let s = Math.max(-1, Math.min(1, channelData[i]));
-            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-        }
-        ws.send(buffer);
+        const pcmBuffer = floatTo16BitPCM(channelData);
+        const b64 = base64Encode(pcmBuffer);
+
+        ws.send(JSON.stringify({
+            eventName: "audio",
+            media: b64
+        }));
     };
 
     recording = true;
@@ -47,6 +70,10 @@ document.getElementById("stopBtn").onclick = () => {
     processor.disconnect();
     input.disconnect();
     stream.getTracks().forEach(track => track.stop());
+
+    // Mandamos un evento de fin de sesión
+    ws.send(JSON.stringify({ eventName: "session.end", sessionId: "mock-browser-123" }));
+
     ws.close();
     document.getElementById("startBtn").disabled = false;
     document.getElementById("stopBtn").disabled = true;
